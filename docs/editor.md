@@ -16,11 +16,18 @@ last full build; click one to go there), the **source**, and the **preview**
 of the frame under the cursor, with its overlay steps above it and the LaTeX
 output below.
 
-## Slides: reorder, duplicate, add
+## Slides: add, duplicate, delete, and reorder
 
 The strip on the left shows every frame, with the deck's sections above their
 first slides.
 
+- **+ Blank slide** at the top inserts a completely empty slide after the
+  selected slide. It uses a plain Beamer frame with no title or placeholder
+  text. The button stays visible while scrolling.
+- **Duplicate** (the overlapping pages icon) and **Delete** (the trash icon)
+  are available beside every thumbnail. A duplicate is inserted immediately
+  after the original and selected. Deleting selects a neighboring slide;
+  deleting the final slide leaves an empty panel with **+ Blank slide** available.
 - **Drag a thumbnail** to move the frame: drop on the top half of a slide to
   put it before that slide (in its section), on the bottom half to put it
   after, or on a section's name to put it at the start of that section. The
@@ -30,7 +37,7 @@ first slides.
 
 ![The menu of a thumbnail](images/slide-menu.png)
 
-- **+ New slide** under the strip adds a slide after the current one, from a
+- **Slide layouts…** under the strip adds a slide after the current one, from a
   layout: title and bullets, two columns, figure with caption, title only,
   full-slide image, section divider, or blank. New frames are written like the
   deck's own: `\begin{frame}`, an environment like `sframe`, or a frame macro
@@ -39,7 +46,9 @@ first slides.
 
 ![The layouts of + New slide](images/new-slide.png)
 
-Each of these is one edit (Cmd-Z undoes it). Thumbnails come from the last
+Each of these is one edit (Cmd-Z undoes it; Shift-Cmd-Z redoes it). A duplicated
+slide gets a unique frame label, and duplicated TikZ drawings get unique editor
+IDs so the original and the copy remain editable. Thumbnails come from the last
 full build; a new or changed slide shows a placeholder until Compile deck.
 
 ## One slide at a time
@@ -259,6 +268,69 @@ passes), and words you taught macOS (Learn Spelling) are not underlined.
 View > Editor Theme switches the editor between light and dark, or follows
 macOS (the default). The choice is kept for the next time.
 
+## Deleting elements from the preview
+
+Click an element in the slide preview to select it. Click its red trash button,
+press **Delete / Backspace**, or right-click and choose **Delete element**.
+**Cmd-Z** restores the source; Live recompiles the slide. With Live off,
+deleting an element compiles the slide once to update the preview.
+
+Images, movies, boxes, text blocks, and supported TikZ nodes are selectable.
+In drawings created with the TikZ tool, empty shapes and connectors can also
+be selected directly; deleting a shape removes its attached connectors.
+Click ordinary text to select its source line. A list item is removed with its
+continuation and nested content; removing the final item removes the empty
+list as well. An equation environment is removed as one element. Separate
+captions and media files on disk are retained when an image or movie is deleted.
+
+Deletion is available only for a current preview with a known source range.
+Text refined through an approximate word match, unsupported custom syntax,
+and ambiguous same-line images remain editable in the source. Typing in the
+source or a text field keeps normal text deletion behavior.
+
+## Drawing TikZ figures
+
+Place the cursor inside a `\begin{frame} ... \end{frame}` environment and
+choose **TikZ…**. The visual gallery groups tools, basic shapes, and lines
+and arrows. Choose a preset to start a drawing, or **New figure** to add
+another one. SlideX inserts a TikZ picture into that slide
+and adds the TikZ package and geometric shapes library to the preamble when
+needed. Choose a shape tool and click the grid to add rectangles, rounded
+rectangles, circles, ovals, diamonds, triangles, hexagons, or text boxes.
+
+- Shapes return to **Select / move** after placement. Drag a shape's body
+  to move it; the cursor becomes a four-way arrow. Select a shape to reveal
+  eight resize handles: left/right use a horizontal arrow, top/bottom a
+  vertical arrow, and corners a diagonal arrow. The opposite edge stays fixed.
+  Hold **Shift** to preserve proportions; circles always stay round.
+  The grid snaps to 0.25 cm; clear **Snap** for free movement and resizing.
+  Dimensions update in the inspector while dragging. **Esc** cancels a drag
+  without changing the source; releasing commits one undoable source edit.
+- Choose **Arrow** or **Line**, then click two shapes.
+  Connections stay attached when you move or resize either shape.
+- Use the inspector to set a LaTeX label, dimensions, colors, line width,
+  and dashed strokes, then **Apply properties**. Circle width sets its diameter.
+- **Duplicate** copies the selected object. **Delete** removes it and any
+  attached connectors. The Object menu also lets you select connectors.
+- Cmd-Z and Shift-Cmd-Z undo and redo drawing operations. Close the panel
+  to inspect the compiled slide; **Live** uses the normal slide compiler.
+  **Save** writes the figure into the deck's `.tex` file.
+
+The LaTeX source is the saved representation: each graphical operation patches
+only the affected TikZ commands through the editor's normal undo history.
+Reopen **TikZ…** to continue editing a saved drawing. The Figure menu lists
+drawings created by this tool throughout the deck. With no drawing in the
+current slide, choose **New figure** or explicitly select an existing one.
+
+This first version edits only pictures created by this tool, identified by
+`% slidex-tikz` and `% slidex-object` comments. Keep those comments to retain
+visual editing. Custom syntax or options inside a managed picture disable
+its graphical edits; its source remains editable. Arbitrary existing TikZ
+pictures are not imported. The canvas uses approximate node sizes and shows
+raw LaTeX labels; the compiled PDF is the reference for typography, math,
+and final geometry. Width and height are TikZ minimum sizes, so long labels
+may expand a shape in the PDF. Pictures start with a 10 × 5.5 cm canvas.
+
 ## Keys
 
 | Key | Action |
@@ -272,3 +344,4 @@ macOS (the default). The choice is kept for the next time.
 | arrow keys | move the selected figure or box (Shift: 5 mm, Option: 0.25 mm) |
 | Shift-Cmd-D | deck settings |
 | Cmd-Z / Shift-Cmd-Z | undo / redo |
+| Delete / Backspace | delete the selected preview element (outside text fields) |

@@ -35,6 +35,7 @@ Guides with screenshots, all made with the [example deck](example/demo.tex):
 - [Presenting](docs/presenting.md): keys, presenter window, laser, magnifier, slides panel, notes
 - [Movies and GIFs](docs/movies.md): the `slidemovie` package, options, posters, sending a deck
 - [The editor](docs/editor.md): one-slide compiles, highlighting, completion, resizing, captions, errors
+- [TikZ drawing](docs/editor.md#drawing-tikz-figures): create shapes, labels and attached connectors visually
 - [Line-by-line highlighting](docs/frames.md): how the editor maps lines, and which frames it can
 
 ## Install

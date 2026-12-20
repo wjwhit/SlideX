@@ -6,6 +6,7 @@
   "main": "main.js",
   "private": true,
   "scripts": {
+    "test": "node --test test/*.test.js",
     "postinstall": "node -e \"require('fs').existsSync('node_modules/electron/dist') || require('child_process').execFileSync(process.execPath, ['node_modules/electron/install.js'], {stdio: 'inherit'})\"",
     "sync-viewer": "node -e \"const fs=require('fs'); fs.rmSync('viewer', {recursive: true, force: true}); fs.cpSync('../viewer', 'viewer', {recursive: true})\"",
     "start": "npm run sync-viewer && electron .",
