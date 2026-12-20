@@ -231,3 +231,25 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 
 /* misspelled words in the prose */
 .cm-misspelled { text-decoration: underline wavy rgba(230, 60, 60, .9); text-decoration-skip-ink: none; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+
+/* A selected preview element can be deleted without leaving the slide. */
+.fig-delete { position: absolute; right: -13px; top: -13px; width: 27px; height: 27px; padding: 4px; border: 2px solid #fff; border-radius: 5px; background: #b73943; color: #fff; cursor: pointer; pointer-events: auto; box-shadow: 0 2px 5px #0005; }
+.fig-delete:hover { background: #df3747; }
+.fig-delete:focus-visible { outline: 3px solid #86baff; outline-offset: 2px; }
+.fig-delete svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#preview:focus { outline: none; }
+#preview:focus-visible { box-shadow: inset 0 0 0 2px #86baff; }
+
+/* Visible slide actions, available without a context menu. */
+.strip-toolbar { position: sticky; top: -8px; z-index: 4; padding: 5px 0 9px; background: inherit; }
+.strip-blank { width: 100%; padding: 8px 5px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; font: 600 12px -apple-system, sans-serif; cursor: pointer; }
+.strip-blank:hover { filter: brightness(1.1); }
+#strip .thumb-footer { display: flex; align-items: center; gap: 3px; padding-top: 3px; }
+#strip .thumb-footer .cap { flex: 1; min-width: 0; margin-top: 0; }
+.thumb-actions { display: flex; gap: 2px; flex-shrink: 0; }
+.thumb-actions button { display: grid; place-items: center; width: 25px; height: 25px; padding: 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--dim); cursor: pointer; }
+.thumb-actions button:hover { color: var(--text); background: #7d94b22b; border-color: var(--accent); }
+.thumb-actions .thumb-delete:hover { color: #e44c5e; border-color: #e44c5e; }
+.thumb-actions svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#strip button:focus-visible, #strip .thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#strip button:disabled { opacity: .45; cursor: default; }

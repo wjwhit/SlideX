@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SlideX editor</title>
 <link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="tikz-canvas.css">
 </head>
 <body>
 <header id="bar">
@@ -16,6 +17,7 @@
   <span class="sep"></span>
   <button type="button" id="btn-save" title="Save the .tex (Cmd-S)">Save</button>
   <button type="button" id="btn-deck" title="Save, compile the whole deck, reload the presenter and the slide strip (Shift-Cmd-Enter)">Compile deck</button>
+  <button type="button" id="btn-tikz" title="Create or edit a TikZ drawing">TikZ…</button>
   <button type="button" id="btn-settings" title="Title page, theme, colours, header and footer (Shift-Cmd-D)">Deck…</button>
   <span id="status"></span>
   <button type="button" id="btn-compile-present" title="Save, compile the whole deck, then present from this slide">Compile &amp; Present</button>
@@ -42,5 +44,9 @@
 <script src="vendor/codemirror.js"></script>
 <script src="editor-complete.js"></script>
 <script src="editor.js"></script>
+<script src="tikz-model.js"></script>
+<script src="preview-source.js"></script>
+<script src="slide-source.js"></script>
+<script src="tikz-canvas.js"></script>
 </body>
 </html>

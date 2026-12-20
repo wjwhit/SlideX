@@ -1,0 +1,42 @@
+.tikz-dialog { width: min(1240px, 94vw); max-height: 94vh; padding: 16px; border: 1px solid #7d899b; border-radius: 10px; background: #20252d; color: #eef2f8; font: 13px system-ui; }
+.tikz-dialog::backdrop { background: #0009; }
+.tikz-dialog header, .tikz-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+.tikz-dialog header strong { margin-right: auto; font-size: 16px; }
+.tikz-dialog button, .tikz-dialog select, .tikz-dialog input { font: inherit; padding: 6px; border: 1px solid #69788d; border-radius: 4px; background: #303b4a; color: #fff; }
+.tikz-dialog input[type=checkbox] { width: auto; }
+.tikz-dialog button { cursor: pointer; }
+.tikz-dialog button:disabled { opacity: .4; cursor: default; }
+.tikz-dialog :focus-visible { outline: 2px solid #9ac6ff; outline-offset: 2px; }
+.tikz-tools span { font-size: 12px; color: #c1cede; }
+.tikz-work { display: grid; grid-template-columns: 172px minmax(0, 1fr) 185px; gap: 16px; }
+.tikz-work > svg { background: white; width: 100%; max-height: 65vh; touch-action: none; align-self: start; user-select: none; }
+.tikz-work aside, .tikz-palette { overflow: auto; max-height: 65vh; }
+.tikz-work label { display: block; margin-bottom: 8px; }
+.tikz-work input, .tikz-work select { display: block; width: 100%; box-sizing: border-box; }
+.tikz-work aside button { margin: 4px 0; width: 100%; }
+.tikz-dialog footer { padding-top: 12px; min-height: 24px; color: #c3d5ef; }
+.tikz-palette h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #b6c4d8; }
+.tikz-palette section + section { margin-top: 16px; }
+.tikz-shape-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.tikz-shape-grid button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 3px; min-height: 70px; font-size: 11px; background: #272f3a; border-color: #455267; }
+.tikz-shape-grid button:hover { background: #34465f; border-color: #8fbbf5; }
+.tikz-shape-grid button[aria-pressed=true] { background: #21456e; border-color: #82b7ff; box-shadow: inset 0 0 0 1px #82b7ff; }
+.tikz-shape-grid svg { width: 46px; height: 34px; fill: #77b2f6; stroke: #d5e7ff; stroke-width: 2; stroke-linejoin: round; }
+.tikz-shape-grid span { text-align: center; }
+@media (max-width: 950px) {
+ .tikz-work { grid-template-columns: 132px minmax(0, 1fr) 160px; gap: 10px; }
+ .tikz-shape-grid button { font-size: 10px; }
+}
+
+.tikz-object-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.tikz-object-actions #tk-delete { border-color: #d3767d; color: #ffb4bb; }
+
+/* Tool and gesture cursors follow the active interaction, including capture. */
+#tk-canvas { cursor: default; }
+#tk-canvas[data-editable=true]:not([data-tool=select]) { cursor: crosshair; }
+#tk-canvas[data-editable=true][data-tool=select] .tk-node { cursor: move; }
+#tk-canvas[data-editable=true][data-tool=select] .tk-edge { cursor: pointer; }
+#tk-canvas .tk-node text { pointer-events: none; }
+#tk-canvas .tk-resize-handle:hover > rect:last-child { fill: #2374e1; stroke: #fff; }
+#tk-canvas[data-dragging] *, .tikz-dialog[data-transforming] * { cursor: inherit !important; }
+#tk-canvas:focus-visible { outline: 2px solid #82b7ff; outline-offset: 2px; }

@@ -235,7 +235,10 @@ function makeEditor(text) {
           ...CM.closeBracketsKeymap, ...CM.defaultKeymap, ...CM.searchKeymap, ...CM.historyKeymap, CM.indentWithTab,
         ]),
         CM.EditorView.updateListener.of((u) => {
-          if (u.docChanged) onEdit();
+          if (u.docChanged) {
+            onEdit();
+            if (u.transactions.some(tr => tr.isUserEvent('undo') || tr.isUserEvent('redo'))) refreshSorterHistory();
+          }
           if (u.selectionSet || u.docChanged) onCursor();
         }),
       ],
@@ -331,6 +334,7 @@ async function compileFrame() {
     const r = await Promise.race([api.compileFrame(view.state.doc.toString(), line),
       new Promise((res) => setTimeout(() => res({ ok: false, timedOut: true, errors: [{ file: null, line: null,
         message: 'LaTeX did not finish this slide in 90 s. Compile again, or see Help > Show Log File.' }] }), 90000))]);
+    if (version !== S.version) return;
     if (r.timedOut) { showErrors(r.errors); status('The slide did not compile in time', 'bad'); return; }
     applyFrames(r.frames);
     showErrors(r.errors || []);
@@ -356,7 +360,7 @@ async function compileFrame() {
   } finally {
     S.compiling = false;
     $('preview').classList.remove('busy');
-    if (pending || (S.live && S.version !== version)) setTimeout(compileFrame, 0);
+    if (S.frames.length && (pending || (S.live && S.version !== version))) setTimeout(compileFrame, 0);
   }
 }
 
@@ -367,6 +371,7 @@ function onEdit() {
   setDirty(true);
   scheduleRecovery();
   drawBoxes('cursor', []); drawBoxes('hover', []);
+  deletePreviewEl.hidden = true;
   if (!S.live) return;
   clearTimeout(liveTimer);
   liveTimer = setTimeout(compileFrame, 450);
@@ -594,7 +599,8 @@ async function drawStrip() {
   const gen = ++strip.drawn;
   box.innerHTML = '';
   strip.items.clear();
-  if (!S.frames.length) { box.innerHTML = '<div class="strip-empty">No frames yet.</div>'; addNewSlideButton(box); return; }
+  addStripToolbar(box);
+  if (!S.frames.length) { const empty = document.createElement('div'); empty.className = 'strip-empty'; empty.textContent = 'No slides yet. Add a blank slide to start.'; box.append(empty); return; }
   const w = Math.max(60, box.clientWidth - 18);
   const ratio = strip.doc ? null : 9 / 16;
   S.frames.forEach((f, i) => {
@@ -617,13 +623,33 @@ async function drawStrip() {
     item.className = 'thumb';
     item.dataset.index = i;
     item.draggable = true;
+    item.tabIndex = 0; item.setAttribute('role', 'group');
+    const slideName = f.title || (/^blank-slide(?:-|$)/.test(f.label || '') ? 'Blank slide' : f.label || 'Untitled slide');
+    item.setAttribute('aria-label', `Slide ${i + 1}: ${slideName}`);
     const c = document.createElement('canvas');
     c.style.width = w + 'px';
     const cap = document.createElement('div');
     cap.className = 'cap';
-    cap.textContent = `${i + 1}. ${f.label || f.title || ''}`;
-    item.append(c, cap);
+    cap.textContent = `${i + 1}. ${slideName}`;
+    cap.title = cap.textContent;
+    const footer = document.createElement('div'); footer.className = 'thumb-footer';
+    const controls = document.createElement('div'); controls.className = 'thumb-actions';
+    for (const [action, label, icon] of [
+      ['duplicate', 'Duplicate', '<rect x="8" y="8" width="11" height="12" rx="1"/><path d="M15 8V4H4v12h4"/>'],
+      ['delete', 'Delete', '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v8m4-8v8"/>'],
+    ]) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'thumb-' + action;
+      button.title = `${label} slide ${i + 1}`; button.setAttribute('aria-label', button.title);
+      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+      button.disabled = !!strip.busy;
+      button.onmousedown = e => e.stopPropagation();
+      button.ondragstart = e => { e.preventDefault(); e.stopPropagation(); };
+      button.onclick = e => { e.preventDefault(); e.stopPropagation(); runStripAction(f, action); };
+      controls.append(button);
+    }
+    footer.append(cap, controls); item.append(c, footer);
     item.onclick = () => gotoLine(f.bodyStart);
+    item.onkeydown = e => { if (e.target === item && ['Enter', ' '].includes(e.key)) { e.preventDefault(); gotoLine(f.bodyStart); } };
     item.oncontextmenu = (e) => { e.preventDefault(); slideMenu(e.clientX, e.clientY, i); };
     item.ondragstart = (e) => { strip.dragFrom = i; item.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); };
     item.ondragend = () => { item.classList.remove('dragging'); clearDropMark(); };
@@ -667,7 +693,8 @@ function placeholderThumb(c, f, w) {
   c.style.height = h + 'px';
   const g = c.getContext('2d');
   g.scale(dpr, dpr);
-  g.fillStyle = '#f2f3f5'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  if (/^blank-slide(?:-|$)/.test(f.label || '')) return;
   g.fillStyle = '#8b919a'; g.font = '10px -apple-system, sans-serif';
   g.fillText((f.title || 'New slide').slice(0, 28), 6, 14);
   g.fillText('not built yet', 6, h - 8);
@@ -675,8 +702,8 @@ function placeholderThumb(c, f, w) {
 function clearDropMark() { for (const x of document.querySelectorAll('#strip .drop-before, #strip .drop-after, #strip .drop-into')) x.classList.remove('drop-before', 'drop-after', 'drop-into'); }
 function addNewSlideButton(box) {
   const b = document.createElement('button');
-  b.type = 'button'; b.className = 'strip-new'; b.textContent = '+ New slide';
-  b.title = 'Add a slide after the current one, from a layout';
+  b.type = 'button'; b.className = 'strip-new'; b.textContent = 'Slide layouts…';
+  b.title = 'Add a slide using a predefined layout';
   b.onclick = (e) => {
     const r = b.getBoundingClientRect();
     const at = S.frame ? S.frames.findIndex((f) => f.start === S.frame.start) : S.frames.length - 1;
@@ -685,6 +712,54 @@ function addNewSlideButton(box) {
   box.appendChild(b);
   box.ondragover = (e) => { if (strip.dragFrom != null && e.target === box) { e.preventDefault(); clearDropMark(); strip.dropAt = { to: S.frames.length, afterLine: null }; } };
   box.ondrop = (e) => { if (e.target !== box) return; e.preventDefault(); const from = strip.dragFrom; strip.dragFrom = null; clearDropMark(); if (from != null && from !== S.frames.length - 1) moveSlide(from, S.frames.length); };
+}
+
+function addStripToolbar(box) {
+  const toolbar = document.createElement('div'); toolbar.className = 'strip-toolbar';
+  const button = document.createElement('button'); button.type = 'button'; button.className = 'strip-blank';
+  button.textContent = '+ Blank slide'; button.title = 'Insert an empty slide after the selected slide';
+  button.disabled = !!strip.busy;
+  button.onclick = () => runStripAction(S.frame, 'blank');
+  toolbar.append(button); box.append(toolbar);
+}
+async function runStripAction(frame, action) {
+  if (strip.busy) return;
+  strip.busy = true;
+  for (const b of $('strip').querySelectorAll('button')) b.disabled = true;
+  try {
+    const source = view.state.doc.toString(), version = S.version;
+    const snapshot = frame && frameText(frame);
+    const frames = await api.parseFrames(source);
+    if (version !== S.version) { status('The source changed. Select the slide again.', 'bad'); return; }
+    applyFrames(frames);
+    let i = frame ? frames.findIndex(f => frame.label ? f.label === frame.label : f.start === frame.start && frameText(f) === snapshot) : -1;
+    if (frame && i < 0) { status('The slide changed. Select it again in the panel.', 'bad'); return; }
+    if (action === 'blank') await newSlide(i, 'blank');
+    else if (action === 'duplicate') await duplicateSlide(i);
+    else if (action === 'delete') await deleteSlide(i);
+  } catch (e) { status('Could not change the slides: ' + e.message, 'bad'); }
+  finally { strip.busy = false; drawStrip(); }
+}
+function emptySlidePreview() {
+  clearTimeout(liveTimer); clearTimeout(cursorTimer);
+  S.frame = null; S.preview = null; S.sel = null; S.figs = []; S.cols = []; S.pendingMove = null;
+  S.cache.clear(); drawFigs(null); colEl.hidden = true;
+  view.dispatch({ effects: setFrame.of(null) });
+  clearPreview('No slides yet. Click + Blank slide in the left panel.');
+}
+async function refreshSorterHistory() {
+  const version = S.version;
+  const frames = await api.parseFrames(view.state.doc.toString());
+  if (version !== S.version) return;
+  applyFrames(frames);
+  if (!frames.length) emptySlidePreview();
+  else if (!S.frame || !frames.some(f => f.start === S.frame.start && f.end === S.frame.end)) {
+    S.frame = null;
+    const next = frameAt(cursorLine()) || frames[0];
+    gotoLine(next.bodyStart, false);
+    clearTimeout(liveTimer);
+    await switchFrame(next);
+  }
 }
 
 function markStrip(f) {
@@ -739,9 +814,13 @@ async function afterSorter(msg, focusFrameText) {
   const frames = await api.parseFrames(view.state.doc.toString());
   applyFrames(frames);
   drawStrip();
-  if (focusFrameText != null) {
-    const f = S.frames.find((x) => frameText(x) === focusFrameText);
-    if (f) gotoLine(f.bodyStart, false);
+  const next = focusFrameText != null ? S.frames.find(x => frameText(x) === focusFrameText) : null;
+  if (!frames.length) emptySlidePreview();
+  else {
+    const f = next || frameAt(cursorLine()) || frames[frames.length - 1];
+    gotoLine(f.bodyStart, false);
+    clearTimeout(liveTimer);
+    await switchFrame(f);
   }
   status(msg + ' (Cmd-Z undoes it)');
 }
@@ -764,27 +843,18 @@ async function moveSlide(i, to, afterLine = null) {
   await afterSorter(afterLine != null ? `Moved slide ${i + 1} into a section` : `Moved slide ${i + 1} to position ${to > i ? to : to + 1}`, text);
 }
 
-/* A label made unique: x -> x-2, x-3, ... */
-function uniqueLabel(base) {
-  const used = new Set(S.frames.map((f) => f.label).filter(Boolean));
-  let n = 2;
-  while (used.has(`${base}-${n}`)) n++;
-  return `${base}-${n}`;
-}
 async function duplicateSlide(i) {
   const f = S.frames[i];
+  if (!f) return;
   const blk = frameBlock(f);
   const L = docLines();
-  const copy = L.slice(blk.a - 1, blk.b);
-  if (f.label) {                                             // two frames may not share a label
-    const k = f.start - blk.a;
-    copy[k] = copy[k].replace(new RegExp(`(label\\s*=\\s*)${f.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`), `$1${uniqueLabel(f.label)}`);
-  }
+  const copy = SlideXSlideSource.duplicate(L.slice(blk.a - 1, blk.b), f.start - blk.a, f.label, S.frames.map(x => x.label), view.state.doc.toString());
   putBlock(L, blk.b, copy);
   replaceAll(L.join('\n'), 'sorter');
-  await afterSorter(`Duplicated slide ${i + 1}`, copy.join('\n').split('\n').slice(f.start - blk.a).join('\n'));
+  await afterSorter(`Duplicated slide ${i + 1}`, copy.slice(f.start - blk.a).join('\n'));
 }
 async function deleteSlide(i) {
+  if (!S.frames[i]) return;
   const L = docLines();
   cutBlock(L, frameBlock(S.frames[i]));
   replaceAll(L.join('\n'), 'sorter');
@@ -818,6 +888,7 @@ function layoutBody(id, ind) {
   }
 }
 function newFrameLines(id) {
+  if (id === 'blank') return SlideXSlideSource.blank(S.frames.map(f => f.label));
   const st = frameStyle();
   const title = id === 'section' || id === 'image' ? '' : 'New slide';
   const opts = id === 'image' ? 'plain' : '';
@@ -844,25 +915,22 @@ async function newSlide(after, id) {
   putBlock(L, idx, block);
   replaceAll(L.join('\n'), 'sorter');
   const head = block[block[0].startsWith('\\section') ? 2 : 0];
-  const frames = await api.parseFrames(view.state.doc.toString());
-  applyFrames(frames);
-  drawStrip();
+  await afterSorter(`New slide: ${LAYOUTS.find(x => x[0] === id)[1]}`, block.slice(block[0].startsWith('\\section') ? 2 : 0).join('\n'));
   const f = S.frames.find((x, k) => k > after && view.state.doc.line(x.start).text.trim() === head.trim());
-  if (f) {                                                  // put the cursor in the title (or the body) and show it
+  if (f && id !== 'blank') {
     gotoLine(f.start);
-    const L0 = view.state.doc.line(f.start);
-    const t = L0.text.indexOf('New slide');
-    if (t >= 0) view.dispatch({ selection: { anchor: L0.from + t, head: L0.from + t + 9 } });
-  }
-  status(`New slide: ${LAYOUTS.find((x) => x[0] === id)[1]} (Cmd-Z undoes it)`);
+    const line = view.state.doc.line(f.start), title = line.text.indexOf('New slide');
+    if (title >= 0) view.dispatch({ selection: { anchor: line.from + title, head: line.from + title + 9 } });
+  } else if (f) gotoLine(Math.min(f.start + 1, f.end), false);
+
 }
 function layoutMenu(x, y, after) {
   showMenu(x, y, LAYOUTS.map(([id, name]) => ({ label: `New slide: ${name}`, run: () => newSlide(after, id) })));
 }
 function slideMenu(x, y, i) {
   showMenu(x, y, [
-    { label: 'Duplicate', run: () => duplicateSlide(i) },
-    { label: 'Delete', run: () => deleteSlide(i) },
+    { label: 'Duplicate', run: () => runStripAction(S.frames[i], 'duplicate') },
+    { label: 'Delete', run: () => runStripAction(S.frames[i], 'delete') },
     ...(i > 0 ? [{ label: 'Move up', run: () => moveSlide(i, i - 1) }] : []),
     ...(i < S.frames.length - 1 ? [{ label: 'Move down', run: () => moveSlide(i, i + 2) }] : []),
     ...LAYOUTS.map(([id, name]) => ({ label: `New slide after: ${name}`, run: () => newSlide(i, id) })),
@@ -1204,7 +1272,7 @@ async function findBoxes() {
       if (depth <= 0) { end = k; break; }
     }
     if (!end) continue;
-    const u = await contentBox(l + 1, end - 1);
+    const u = await contentBox(end === l ? l : l + 1, end === l ? end : end - 1);
     if (u) out.push({ kind: 'tcolorbox', line: l, end, box: toFrame(u) });
   }
   // the deck's box macros
@@ -1231,7 +1299,7 @@ function figAt(x, y) {          // smallest figure box containing the point (bp)
   let best = null;
   for (const f of S.figs) {
     const b = f.box;
-    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h && (!best || b.w * b.h < best.box.w * best.box.h)) best = f;
+    if ((!f.hitTest || f.hitTest(x, y)) && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h && (!best || b.w * b.h < best.box.w * best.box.h)) best = f;
   }
   return best;
 }
@@ -1240,7 +1308,14 @@ const figEl = document.createElement('div'); figEl.className = 'fig-outline'; fi
 const handleEl = document.createElement('div'); handleEl.className = 'fig-handle'; handleEl.title = 'Drag to resize';
 const ghostEl = document.createElement('div'); ghostEl.className = 'fig-ghost'; ghostEl.hidden = true;
 const ratioEl = document.createElement('div'); ratioEl.className = 'fig-ratio';
-figEl.appendChild(handleEl); ghostEl.appendChild(ratioEl);
+const deletePreviewEl = document.createElement('button');
+deletePreviewEl.type = 'button'; deletePreviewEl.className = 'fig-delete'; deletePreviewEl.hidden = true;
+deletePreviewEl.title = 'Delete selected element (Delete / Backspace; Cmd-Z undoes)';
+deletePreviewEl.setAttribute('aria-label', 'Delete selected element');
+deletePreviewEl.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v8m4-8v8"/></svg>';
+deletePreviewEl.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+deletePreviewEl.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); deleteSelectedPreview(); });
+figEl.append(handleEl, deletePreviewEl); ghostEl.appendChild(ratioEl);
 $('pagewrap').append(figEl, ghostEl);
 
 function placeBox(el, b) {
@@ -1250,6 +1325,7 @@ function drawFigs(f) {
   if (f && !f.box) f = null;                 // a selection waiting for the next compile to find it again
   S.figHover = f;
   figEl.hidden = !f;
+  deletePreviewEl.hidden = !f || f !== S.sel || !previewDeletion(f);
   if (f) {
     placeBox(figEl, f.box);
     figEl.classList.toggle('boxmode', f.kind !== 'figure' && !f.noResize);
@@ -1262,6 +1338,35 @@ function drawFigs(f) {
     }
   }
 }
+
+// Only a selection made against the current compiled source may delete anything.
+function previewDeletion(f) {
+  if (!f || f.noDelete || S.stale || S.deleteVersion !== S.version || !S.frame || f.line <= S.frame.start || f.line >= S.frame.end) return null;
+  try { return SlideXPreviewSource.changes(view.state.doc.toString(), f); } catch { return null; }
+}
+function selectPreview(f) {
+  S.sel = f; S.deleteVersion = S.version;
+  $('preview').focus({ preventScroll: true });
+  drawFigs(f);
+  if (f && previewDeletion(f)) status('Selected element: Delete / Backspace removes it; Cmd-Z undoes.');
+}
+function deleteSelectedPreview() {
+  const changes = previewDeletion(S.sel);
+  if (!changes) { status('Select an element in the current preview. Complex elements can be edited in the source.', 'bad'); return; }
+  S.sel = null; S.pendingMove = null; drawFigs(null);
+  edit(changes, 'deleteElement');
+  itemsStale();
+  $('preview').focus({ preventScroll: true });
+  status('Element deleted from LaTeX source (Cmd-Z undoes it).', 'good');
+}
+$('preview').tabIndex = 0;
+$('preview').setAttribute('role', 'region');
+$('preview').setAttribute('aria-label', 'Slide preview');
+addEventListener('keydown', e => {
+  if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || !S.sel) return;
+  if (view.hasFocus || !popEl.hidden || document.querySelector('dialog[open]') || !e.target.closest('#preview') || e.target.closest('input,textarea,[contenteditable=true]')) return;
+  e.preventDefault(); e.stopPropagation(); deleteSelectedPreview();
+});
 
 let figDrag = null;
 handleEl.addEventListener('mousedown', (e) => {
@@ -1423,11 +1528,12 @@ async function findMovables() {
   const doc = view.state.doc;
   const last = Math.min(S.frame.end, doc.lines);
   const containers = [];
+  const managed = SlideXTikZ.diagrams(doc.toString()).map(d => ({ ...d, first: doc.lineAt(d.start).number, last: doc.lineAt(d.end).number }));
   let tikz = 0;
   for (let l = S.frame.start; l <= last; l++) {
     const t = doc.line(l).text.replace(/(^|[^\\])%.*$/, '$1');
     if (/\\begin\{tikzpicture\}/.test(t)) tikz++;
-    if (tikz && /\\node\b[^;]*?\bat\s*\(/.test(t)) { const n = nodeAt(l); if (n) containers.push({ kind: 'node', line: l, end: n.endLine }); }
+    if (tikz && !managed.some(d => l >= d.first && l <= d.last) && /\\node\b[^;]*?\bat\s*\(/.test(t)) { const n = nodeAt(l); if (n) containers.push({ kind: 'node', line: l, end: n.endLine }); }
     if (/\\end\{tikzpicture\}/.test(t)) tikz = Math.max(0, tikz - 1);
     const tb = /\\begin\{textblock(\*?)\}/.exec(t);
     if (tb) {
@@ -1449,8 +1555,14 @@ async function findMovables() {
       continue;
     }
     const u = await contentBox(c.line, c.end);
-    if (u && u.w > 2 && u.h > 2) S.figs.push({ kind: c.kind, line: c.line, box: u, noResize: true, move: { kind: c.kind, line: c.line } });
+    if (u && u.w > 2 && u.h > 2) {
+      const text = c.kind === 'node' ? unionOf(((await api.boxesForLine(c.line, { textOnly: true })) || []).filter(b => b.page === S.preview.page)) : null;
+      const noDelete = c.kind === 'node' && (!text || u.w * u.h > 4 * text.w * text.h);
+      S.figs.push({ kind: c.kind, line: c.line, box: u, noDelete, noResize: true, move: { kind: c.kind, line: c.line } });
+    }
   }
+  S.figs = S.figs.filter(f => !managed.some(d => f.line >= d.first && f.line <= d.last));
+  S.figs.push(...await managedFigures(managed));
   await findColumns();
   if (S.sel) S.sel = S.figs.find((f) => f.kind === S.sel.kind && f.line === S.sel.line) || null;
   if (S.pendingMove) {                      // arrow presses made while the slide was compiling
@@ -1458,6 +1570,27 @@ async function findMovables() {
     if (S.sel && S.sel.move && (p.dx || p.dy)) { moveItem(S.sel, S.sel.move.kind === 'vspace' ? 0 : p.dx, p.dy); return; }
   }
   drawFigs(S.figHover && S.figs.includes(S.figHover) ? S.figHover : S.sel);
+}
+
+async function managedFigures(diagrams) {
+  const doc = view.state.doc, version = S.version, out = [];
+  for (const d of diagrams) {
+    if (!d.editable || d.first < S.frame.start || d.last > S.frame.end) continue;
+    const firstNode = d.objects.find(o => o.type === 'node');
+    if (!firstNode) continue;
+    const units = probes().units[doc.lineAt(firstNode.start).number];
+    if (!units || units[0] <= 0 || units[3] <= 0 || Math.abs(units[1]) > .01 || Math.abs(units[2]) > .01) continue;
+    const width = d.w * units[0] / BP2PT, height = d.h * units[3] / BP2PT;
+    const boxes = (await api.boxesForLine(doc.lineAt(d.insert).number) || []).filter(b => b.page === S.preview.page && Math.abs(b.w - width) < .75 && Math.abs(b.h - height) < .75);
+    const unique = boxes.filter((b,i) => !boxes.slice(0,i).some(a => Math.abs(a.x-b.x)<.1 && Math.abs(a.y-b.y)<.1));
+    if (unique.length !== 1) continue;
+    for (const item of SlideXPreviewSource.objects(d, unique[0])) {
+      const line = doc.lineAt(item.object.start).number;
+      out.push({ kind: item.object.type === 'node' ? 'node' : 'tikz-edge', line, box: item.box, hitTest: item.hitTest, noResize: true,
+        move: item.object.type === 'node' ? { kind: 'node', line } : null });
+    }
+  }
+  return version === S.version && !S.stale ? out : [];
 }
 
 /* ---- columns */
@@ -1739,7 +1872,7 @@ function colAt(x, y) { return S.cols.find((c) => Math.abs(x - c.x) < 6 && y >= c
 // Arrow keys move the selected item (not while typing in the code or a box)
 addEventListener('keydown', (e) => {
   if (!S.sel || !e.key.startsWith('Arrow') || e.metaKey || e.ctrlKey) return;
-  if (view.hasFocus || !popEl.hidden || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) return;
+  if (document.querySelector('dialog[open]') || view.hasFocus || !popEl.hidden || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) return;
   const step = (e.shiftKey ? 5 : e.altKey ? 0.25 : 1) / 25.4 * 72;            // mm in bp
   const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
   const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
@@ -2016,17 +2149,22 @@ function showMenu(x, y, items) {
 addEventListener('mousedown', (e) => { if (!menuEl.hidden && !e.target.closest('.ctx-menu')) menuEl.hidden = true; }, true);
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menuEl.hidden) menuEl.hidden = true; }, true);
 
-$('preview').addEventListener('contextmenu', (e) => {
+$('preview').addEventListener('contextmenu', async (e) => {
   if (!S.preview || S.stale) return;
-  const r = $('pagewrap').getBoundingClientRect();
-  const f = figAt((e.clientX - r.left) / pv.scale, (e.clientY - r.top) / pv.scale);
-  if (!f) return;
   e.preventDefault();
-  if (f.kind !== 'figure') { showMenu(e.clientX, e.clientY, [{ label: 'Go to source', run: () => gotoLine(f.line) }]); return; }
-  const c = captionOf(f);
+  const version = S.version;
+  const r = $('pagewrap').getBoundingClientRect();
+  let f = figAt((e.clientX - r.left) / pv.scale, (e.clientY - r.top) / pv.scale);
+  if (!f) f = await previewTextElement(e);
+  if (!f || S.version !== version) return;
+  selectPreview(f);
   const items = [];
-  if (c.line) items.push({ label: 'Edit caption', run: () => openTextEdit(c.line) });
-  else items.push({ label: 'Add caption', run: () => addCaption(f) });
+  if (f.kind === 'figure') {
+    const c = captionOf(f);
+    if (c.line) items.push({ label: 'Edit caption', run: () => openTextEdit(c.line) });
+    else items.push({ label: 'Add caption', run: () => addCaption(f) });
+  }
+  if (previewDeletion(f)) items.push({ label: 'Delete element', run: deleteSelectedPreview });
   items.push({ label: 'Go to source', run: () => gotoLine(f.line) });
   showMenu(e.clientX, e.clientY, items);
 });
@@ -2077,7 +2215,7 @@ async function refineHit(hit, x, y) {
 }
 
 async function previewHit(e) {
-  if (e.target.closest('.text-pop') || e.target.closest('.fig-handle') || !S.preview || S.stale) return null;
+  if (e.target.closest('.text-pop, .fig-delete') || e.target.closest('.fig-handle') || !S.preview || S.stale) return null;
   const r = $('pagewrap').getBoundingClientRect();
   const x = (e.clientX - r.left) / pv.scale, y = (e.clientY - r.top) / pv.scale;
   const fig = figAt(x, y);
@@ -2089,11 +2227,21 @@ async function previewHit(e) {
   if (hit) return { hit, x, y };
   return fig ? { fig } : null;
 }
+async function previewTextElement(e, hit = null) {
+  const h = hit || await previewHit(e);
+  if (!h?.hit?.exact || h.hit.byText) return null;
+  const box = h.hit.box || (await textAt(h.x, h.y))?.box;
+  return box ? { kind: 'text', line: h.hit.line, box, noResize: true } : null;
+}
 $('preview').addEventListener('click', async (e) => {
-  if (e.detail > 1) return;                                     // part of a double-click
-  const h = await previewHit(e);
-  if (!h) return;
-  gotoLine(h.fig ? h.fig.line : h.hit.line, false);
+  if (e.detail > 1 || e.target.closest('.fig-delete, .text-pop, .fig-handle, .fig-move')) return;
+  const version = S.version, h = await previewHit(e);
+  if (!h || version !== S.version) return;
+  gotoLine(S.sel ? S.sel.line : h.fig ? h.fig.line : h.hit.line, false);
+  if (!S.sel) {
+    const f = await previewTextElement(e, h);
+    if (version === S.version && f) selectPreview(f);
+  }
 });
 $('preview').addEventListener('dblclick', async (e) => {
   const h = await previewHit(e);
@@ -2119,12 +2267,10 @@ $('preview').addEventListener('mouseleave', () => {
 });
 // a click on the slide selects the figure or box under it (arrow keys move it)
 $('preview').addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || e.target.closest('.fig-handle, .fig-move, .col-handle, .text-pop')) return;
+  if (e.button !== 0 || e.target.closest('.fig-handle, .fig-move, .fig-delete, .col-handle, .text-pop')) return;
   const r = $('pagewrap').getBoundingClientRect();
   const f = S.figs.length ? figAt((e.clientX - r.left) / pv.scale, (e.clientY - r.top) / pv.scale) : null;
-  S.sel = f && f.move ? f : null;
-  if (S.sel && view.hasFocus) view.contentDOM.blur();
-  drawFigs(f);
+  selectPreview(f || null);
 });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sel && !view.hasFocus && popEl.hidden) { S.sel = null; drawFigs(null); } });
 
@@ -2188,6 +2334,7 @@ try { const px = +localStorage.getItem('slidex.codeSize'); if (px) $('code').sty
 /* Edit-menu commands from the app (undo, redo, select all, find). */
 window.editorCommand = (name) => {
   if (!view) return;
+  if (window.SlideXTikZCanvas?.command(name)) return;
   if (name === 'undo') CM.undo(view);
   else if (name === 'redo') CM.redo(view);
   else if (name === 'selectAll') view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
@@ -2243,3 +2390,32 @@ window.editorCommand = (name) => {
   if (start) { gotoLine(start.bodyStart); await switchFrame(start, true); }
   else clearPreview('No frames found in this file.');
 })();
+
+/* TikZ drawing edits use the same CodeMirror transaction and live compiler. */
+$('btn-tikz').onclick = async () => {
+  applyFrames(await api.parseFrames(view.state.doc.toString()));
+  const f = frameAt(cursorLine()) || S.frame;
+  if (!f || f.kind !== 'env') { status('Place the cursor inside a frame environment to insert a drawing.', 'bad'); return; }
+  const source = () => view.state.doc.toString();
+  const first = SlideXTikZ.diagrams(source()).find(d => d.start >= view.state.doc.line(f.start).from && d.end <= view.state.doc.line(f.end).to);
+  SlideXTikZCanvas.open({
+    getSource: source, figureId: first?.id,
+    apply: changes => edit(changes, 'tikz'),
+    history: redo => (redo ? CM.redo(view) : CM.undo(view)),
+    finished: () => { view.focus(); if (!S.live) compileFrame(); },
+    async insert() {
+      applyFrames(await api.parseFrames(source()));
+      const current = frameAt(cursorLine()) || S.frame;
+      if (!current || current.kind !== 'env') throw Error('Select a frame environment first.');
+      const text = source(), id = 'figure-' + Date.now().toString(36);
+      const changes = [{ from: view.state.doc.line(current.end).from, insert: '\n' + SlideXTikZ.picture(id) + '\n' }];
+      const document = text.indexOf('\\begin{document}');
+      if (document < 0) throw Error('No document environment found.');
+      let packages = '';
+      if (!/\\usepackage(?:\[[^\]]*\])?\{[^}]*\btikz\b/.test(text)) packages += '\\usepackage{tikz}\n';
+      if (!/\\usetikzlibrary\{[^}]*shapes.geometric/.test(text)) packages += '\\usetikzlibrary{shapes.geometric}\n';
+      if (packages) changes.push({ from: document, insert: packages });
+      edit(changes.sort((a, b) => a.from - b.from), 'tikz'); return id;
+    },
+  });
+};
